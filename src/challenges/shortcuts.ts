@@ -1,0 +1,106 @@
+import type { Challenge } from './types'
+import { file } from '../engine/fs'
+import { etc } from './fixtures'
+
+const G: Challenge['tracks'] = ['general']
+
+const LONG_RSYNC = 'rsync -avz --delete --exclude=node_modules ./dist/ deploy@10.0.0.20:/var/www/shop/'
+
+export const shortcutChallenges: Challenge[] = [
+  {
+    id: 'tip-ctrl-r',
+    title: 'Ctrl+R：翻出上周那条长命令',
+    topic: '终端技巧',
+    level: 1,
+    tracks: G,
+    task: '上周你敲过一条很长的 **rsync 发布命令**，现在要再执行一次。不要重新打字，也不要一直按 ↑：按 **`Ctrl+R`** 然后输入 `rsync`，找到后按 **回车** 执行。',
+    home: { dist: { 'index.html': '<h1>shop</h1>\n' } },
+    history: ['ls -la', 'cd dist', LONG_RSYNC, 'cd ~', 'df -h', 'git status', 'vim app.conf', 'tail -f /var/log/syslog', 'top', 'clear'],
+    check: (c) => c.last.via === 'ctrl-r' && c.ran('rsync'),
+    hints: ['Ctrl+R 进入「反向搜索历史」模式，提示符会变成 (reverse-i-search)', '输入关键字会实时匹配最近的一条；再按 Ctrl+R 找更早的；回车执行，→ 或 Esc 放到命令行上编辑', '按 Ctrl+R → 输入 rsync → 回车'],
+    answer: LONG_RSYNC,
+    answerVia: 'ctrl-r',
+    explain: '`Ctrl+R` 是终端里最省时间的快捷键之一。配合 `history | grep 关键字` 和 `!编号`，再也不用重敲长命令。小技巧：在 `~/.bashrc` 里设置 `HISTSIZE=10000` 让历史保存更久。',
+    commands: ['Ctrl+R'],
+  },
+  {
+    id: 'tip-sudo-bang',
+    title: 'sudo !!：忘了加 sudo',
+    topic: '终端技巧',
+    level: 1,
+    tracks: G,
+    task: '先执行 `cat /etc/shadow`，会提示权限不足。然后用 **`sudo !!`** 以管理员身份重新执行 **上一条命令**，不用重新输入。',
+    home: {},
+    extra: { '/etc': etc() },
+    check: (c) => c.last.via === 'history' && c.ran('cat', (a) => a.includes('/etc/shadow')) && c.last.sudo.includes('cat'),
+    hints: ['!! 代表「上一条命令」', '直接输入 sudo !! 回车，bash 会先显示展开后的命令再执行', 'cat /etc/shadow  然后  sudo !!'],
+    answer: 'cat /etc/shadow\nsudo !!',
+    explain: '`!!` 是 bash 的 **历史展开**：上一条命令。常用的还有 `!$`（上一条的最后一个参数）、`!n`（第 n 条历史）、`!vim`（最近一条以 vim 开头的命令）、`^旧^新`（把上一条中的「旧」替换成「新」再执行）。',
+    commands: ['!!', 'sudo'],
+  },
+  {
+    id: 'tip-bang-dollar',
+    title: '!$：复用上一个参数',
+    topic: '终端技巧',
+    level: 2,
+    tracks: G,
+    task: '先用 `mkdir -p` 创建目录 `projects/2026/shop-api/src`，然后用 **`cd !$`** 直接进入它（`!$` 代表上一条命令的最后一个参数）。',
+    home: {},
+    check: (c) => c.cwdIs('projects/2026/shop-api/src') && c.last.via === 'history',
+    hints: ['先 mkdir -p projects/2026/shop-api/src', '再输入 cd !$ ，!$ 会被替换成上一条命令的最后一个参数', 'mkdir -p projects/2026/shop-api/src  然后  cd !$'],
+    answer: 'mkdir -p projects/2026/shop-api/src\ncd !$',
+    explain: '`!$` 在「创建后进入」「编辑后执行」这类连续操作中特别好用，比如 `vim deploy.sh` → `chmod +x !$` → `./!$`。另一个等价的快捷键是 **`Alt+.`**，可以直接把上一个参数插入到光标处。',
+    commands: ['!$', 'cd'],
+  },
+  {
+    id: 'tip-cd-dash',
+    title: 'cd -：两个目录来回跳',
+    topic: '终端技巧',
+    level: 1,
+    tracks: G,
+    task: '你在 `~/projects/shop/src` 写代码，又要频繁去 `/var/log/shop` 看日志。先 `cd /var/log/shop`，再用 **`cd -`** 一键跳回原来的目录。',
+    home: { projects: { shop: { src: { 'main.go': 'package main\n' } } } },
+    extra: { '/var/log/shop': { 'app.log': 'INFO ok\n' } },
+    cwd: 'projects/shop/src',
+    check: (c) => c.cwdIs('projects/shop/src') && c.everRan('cd', (a) => a[0] === '-') && c.everRan('cd', (a) => a[0] === '/var/log/shop'),
+    hints: ['cd - 回到「上一次所在的目录」', '先 cd /var/log/shop，再 cd -', 'cd /var/log/shop  然后  cd -'],
+    answer: 'cd /var/log/shop\ncd -',
+    explain: '`cd -` 在两个目录之间来回切换，每次还会打印出切换到的路径。更多目录可以用 `pushd`/`popd` 维护一个目录栈。',
+    commands: ['cd'],
+  },
+  {
+    id: 'tip-and-chain',
+    title: '&&：一行搞定多步',
+    topic: '终端技巧',
+    level: 1,
+    tracks: G,
+    task: '用 **一行命令** 完成：创建 `build` 目录，并且 **只有创建成功时** 才进入它。',
+    home: {},
+    check: (c) => c.cwdIs('build') && c.ran('mkdir') && c.ran('cd'),
+    hints: ['多条命令可以写在一行', '&& 表示「前一个成功了才执行后一个」', 'mkdir build && cd build'],
+    answer: 'mkdir build && cd build',
+    explain: '三种连接符：`a && b` 成功才执行 b；`a || b` 失败才执行 b（常用于兜底：`cd dir || exit`）；`a ; b` 不管成败都执行 b。配合起来：`make && echo 成功 || echo 失败`。',
+    commands: ['&&'],
+  },
+  {
+    id: 'tip-devnull',
+    title: '2>/dev/null：屏蔽错误信息',
+    topic: '终端技巧',
+    level: 2,
+    tracks: G,
+    task: '在整个系统中查找名为 `nginx.conf` 的文件，把结果保存到 `~/where.txt`。普通用户扫描全盘会刷出一堆 `Permission denied`，要求 **屏幕上和文件里都不能有错误信息**。',
+    home: {},
+    extra: {
+      '/etc/nginx': { 'nginx.conf': 'worker_processes auto;\n' },
+      '/root': { secret: { 'nginx.conf': file('x', 0o600, 'root') } },
+    },
+    check: (c) => {
+      const s = c.read('where.txt') ?? ''
+      return s.includes('/etc/nginx/nginx.conf') && !/denied/i.test(s) && !/denied/i.test(c.last.output) && c.ran('find')
+    },
+    hints: ['标准输出用 > 重定向，标准错误是 2 号，要用 2> 单独重定向', '/dev/null 是「黑洞」，写进去的东西都会消失', 'find / -name nginx.conf 2>/dev/null > ~/where.txt'],
+    answer: 'find / -name nginx.conf 2>/dev/null > ~/where.txt',
+    explain: '每个程序有三个标准流：0 输入、1 输出、2 错误。`2>/dev/null` 丢弃错误；`> out.txt 2>&1` 把错误也写进同一个文件；`&> all.txt` 是它的简写。',
+    commands: ['find', '2>'],
+  },
+]

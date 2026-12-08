@@ -1,0 +1,31 @@
+.inspector-tabs { display: inline-flex; gap: 2px; padding: 3px; background: #080d15; border: 1px solid #ffffff12; border-radius: 9px; }
+.inspector-tabs button { padding: 4px 9px; color: #94a3b8; font-size: 12px; white-space: nowrap; border-radius: 6px; cursor: pointer; transition: background-color .15s, color .15s; }
+.inspector-tabs button:hover { color: #e2e8f0; }
+.inspector-tabs button[aria-pressed='true'] { background: #17313c; color: #a5f3fc; }
+.system-panel { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.system-scroll { overflow-y: auto; padding: 0 16px 16px; }
+.system-panel section + section { margin-top: 20px; }
+.system-panel h3 { display: flex; align-items: baseline; gap: 7px; margin: 10px 0 8px; font-size: 13px; font-weight: 600; color: #d6deec; }
+.system-panel h3 span { font: 11px var(--font-mono); color: #94a3b8; }
+.process-table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px var(--font-mono); color: #b5c3d5; }
+.process-table th { font: 11px var(--font-sans); color: #94a3b8; padding: 5px 4px; text-align: left; background: #ffffff04; }
+.process-table td { padding: 6px 4px; border-bottom: 1px solid #ffffff0b; }
+.process-table th:first-child { width: 52px; }
+.process-table th:nth-child(n+3), .process-table td:nth-child(n+3) { width: 54px; text-align: right; }
+.process-command, .listener-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.process-command { color: #d5dfea; }
+.process-table small { display: block; margin-top: 1px; font-size: 10px; color: #94a3b8; }
+.process-table .cpu-hot { color: #fcd38c; }
+.listener-list { border-radius: 8px; background: #67e8f905; }
+.listener-list li { display: flex; align-items: center; gap: 8px; padding: 7px 9px; font: 11.5px var(--font-mono); color: #b5c3d5; border-bottom: 1px solid #ffffff09; }
+.listener-list li:last-child { border: 0; }
+.listener-port { display: inline-flex; align-items: center; gap: 8px; min-width: 55px; color: #99f6e4; }
+.listener-port i { width: 5px; height: 5px; border-radius: 50%; background: #5eead4; }
+.listener-pid { margin-left: auto; flex-shrink: 0; color: #94a3b8; }
+.system-empty { padding: 12px 4px; font-size: 12px; color: #94a3b8; }
+.system-changes { margin-top: auto; border-top: 1px solid #ffffff10; padding: 9px 16px; font-size: 12px; color: #99f6e4; }
+.system-changes:empty { border: 0; padding: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .listener-list li, .process-table tbody tr { animation: system-row-in .2s ease-out; }
+  @keyframes system-row-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+}

@@ -1,0 +1,11 @@
+node_modules
+dist
+# TypeScript 增量编译缓存
+*.tsbuildinfo
+# 本地上传的会话记录与截图（私有，不入库）
+.icc-uploads/
+# 系统 / 编辑器
+.DS_Store
+.vscode/
+.idea/
+*.log
