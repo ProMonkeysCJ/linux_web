@@ -216,6 +216,11 @@ export default function TerminalPane() {
         term.write(
           `\r\n  \x1b[1;38;2;52;211;153m✔ 任务完成！\x1b[0m ${dim('输入')} \x1b[38;2;103;232;249mnext\x1b[0m ${dim('或点击「' + nextLabel(after) + '」继续。')}\r\n\r\n`,
         )
+      } else if (after.feedback && !after.feedback.full && after.feedback.tick !== before.feedback?.tick && after.epoch === epoch) {
+        // 做错时的简短提示：只显示第一条，详情看题目卡片或输入 check
+        const fb = after.feedback.items
+        const more = fb.length > 1 ? dim(`（还有 ${fb.length - 1} 处，输入 check 查看）`) : ''
+        term.write(`  \x1b[38;2;251;191;36m↳ 还差一点：\x1b[0m\x1b[38;2;253;230;138m${fb[0].text}\x1b[0m${more}\r\n`)
       }
       // 如果触发了切题（next），由 epoch 订阅负责重绘
       if (r.special === 'next' && after.solved) return

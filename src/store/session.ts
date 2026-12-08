@@ -8,6 +8,7 @@ import { CheckCtx } from '../challenges/types'
 import { variantFor } from '../challenges/variants'
 import { shellFor } from '../challenges/session'
 import { useProgress, type Grade } from './progress'
+import { computeExpected, diagnose, snapshot, type Expected, type FeedbackItem, type VimModule } from '../challenges/feedback'
 
 export type Mode = 'daily' | 'library' | 'free'
 
@@ -49,6 +50,8 @@ interface SessionState {
   focus: string[]
   /** 正在 Vim 中编辑（右侧显示键位速查） */
   vim: { mode: string; pending: string; path: string } | null
+  /** 做错时的具体反馈；full = 用户主动点了「检查」 */
+  feedback: { items: FeedbackItem[]; full: boolean; tick: number } | null
 
   setMode: (m: Mode) => void
   start: (id: string | null, mode?: Mode, librarySequence?: string[]) => void
@@ -62,6 +65,8 @@ interface SessionState {
   reveal: () => void
   view: (abs: string | null) => void
   browse: () => void
+  /** 完整检查：列出还差哪些地方 */
+  check: () => FeedbackItem[] | null
 }
 
 let shell: Shell = shellFor(null)
@@ -69,6 +74,49 @@ let allCommands: string[][] = []
 let vimLog: string[] = []
 let lastResult: RunResult | null = null
 const EMPTY: Flash = { created: new Set(), modified: new Set(), tick: 0 }
+
+/* ---------- 做错时的反馈：参考状态按「题目 + 步骤」缓存 ---------- */
+let expectedCache = new Map<number, Expected | null>()
+let vimMod: VimModule | undefined
+let vimLoading: Promise<void> | null = null
+function getExpected(ch: Challenge, step: number | undefined): Expected | null {
+  if (ch.vimKeys && !vimMod) {
+    vimLoading ??= import('../engine/vim').then((m) => {
+      vimMod = m
+    })
+    return null
+  }
+  const key = step ?? -1
+  if (!expectedCache.has(key)) expectedCache.set(key, computeExpected(ch, step, vimMod))
+  return expectedCache.get(key) ?? null
+}
+/** 两棵树之间改动过的路径 */
+function changedPaths(prev: DirNode, next: DirNode): Set<string> {
+  const a = snapshot(prev)
+  const b = snapshot(next)
+  const out = new Set<string>()
+  for (const p of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(p)
+    const y = b.get(p)
+    if (!x || !y || x.type !== y.type || x.content !== y.content || x.mode !== y.mode || x.size !== y.size) out.add(p)
+  }
+  return out
+}
+const sysSig = (sh: Shell) => JSON.stringify([sh.sys.procs.map((p) => p.pid), sh.sys.services.map((x) => [x.name, x.active, x.enabled])])
+
+/** 自动反馈：只报告这条命令改动过的对象（只是 ls / cat 探索时不打扰） */
+function autoFeedback(s: SessionState, r: RunResult | null, prevRoot: DirNode, prevSys: string): SessionState['feedback'] | undefined {
+  const ch = s.challenge
+  if (!ch || s.solved) return null
+  const exp = getExpected(ch, ch.steps?.length ? s.completedSteps : undefined)
+  if (!exp) return undefined
+  const rootChanged = prevRoot !== shell.root
+  const sysChanged = sysSig(shell) !== prevSys
+  const items = diagnose(ch, exp, shell, { changed: rootChanged ? changedPaths(prevRoot, shell.root) : new Set(), sysChanged, last: r ?? undefined })
+  if (items.length) return { items, full: false, tick: (s.feedback?.tick ?? 0) + 1 }
+  // 这次改动了东西但没发现问题：清掉旧提示；什么都没改（如 cat 查看）：保留旧提示
+  return rootChanged || sysChanged ? null : undefined
+}
 
 export const getShell = () => shell
 export const currentChallenge = () => useSession.getState().challenge
@@ -78,10 +126,11 @@ function begin(ch: Challenge | null, mode: Mode, epoch: number) {
   allCommands = []
   vimLog = []
   lastResult = null
+  expectedCache = new Map()
   return {
     mode, challenge: ch, challengeId: ch?.id ?? null, completedSteps: 0, stepHistory: [],
     grade: 'perfect' as Grade, browsing: false, root: shell.root, cwd: shell.cwd,
-    flash: EMPTY, solved: false, hintLevel: 0, revealed: false, viewed: null, vim: null,
+    flash: EMPTY, solved: false, hintLevel: 0, revealed: false, viewed: null, vim: null, feedback: null,
     focus: ch?.extra ? Object.keys(ch.extra) : ch?.cwd?.startsWith('/') ? [ch.cwd] : [],
     epoch: epoch + 1,
   }
@@ -150,6 +199,7 @@ export const useSession = create<SessionState>()((set, get) => ({
   wins: 0,
   vim: null,
   focus: [],
+  feedback: null,
 
   setMode(m) {
     if (m === get().mode && !(m === 'library' && !get().browsing)) return
@@ -178,6 +228,7 @@ export const useSession = create<SessionState>()((set, get) => ({
     if (!events.length) return
     vimLog.push(...events)
     const prevRoot = get().root
+    const prevSys = sysSig(shell)
     const patch: Partial<SessionState> = {}
     if (shell.root !== prevRoot) {
       const d = diffTrees(prevRoot, shell.root)
@@ -193,11 +244,16 @@ export const useSession = create<SessionState>()((set, get) => ({
       const editor = `vim ${path}`.trim()
       Object.assign(patch, judge(s, lastResult, ex ? `${editor} → :${ex.slice(3)}` : editor))
     }
+    if (!patch.solved) {
+      const fb = autoFeedback({ ...s, ...patch } as SessionState, null, prevRoot, prevSys)
+      if (fb !== undefined) patch.feedback = fb
+    } else patch.feedback = null
     set(patch)
   },
 
   run(line, via) {
     const prevRoot = shell.root
+    const prevSys = sysSig(shell)
     const r = shell.run(line)
     if (via && !r.via) r.via = via
     lastResult = r
@@ -212,6 +268,10 @@ export const useSession = create<SessionState>()((set, get) => ({
       else r.output = '\x1b[38;2;148;163;184m（自由练习模式没有下一题，切换到「今日练习」开始做题吧）\x1b[0m\n'
       return r
     }
+    if (r.special === 'check') {
+      r.output = formatCheck(get())
+      return r
+    }
     allCommands.push(...r.commands)
     const changed = prevRoot !== shell.root
     const d = changed ? diffTrees(prevRoot, shell.root) : null
@@ -224,8 +284,25 @@ export const useSession = create<SessionState>()((set, get) => ({
     if (r.viewed) patch.viewed = r.viewed
     // 判题
     if (r.commands.length) Object.assign(patch, judge(s, r, line.trim()))
+    // 没做对：对比参考状态给出具体反馈
+    if (patch.solved) patch.feedback = null
+    else if (r.commands.length) {
+      const fb = autoFeedback({ ...s, ...patch } as SessionState, r, prevRoot, prevSys)
+      if (fb !== undefined) patch.feedback = fb
+    }
     set(patch)
     return r
+  },
+
+  check() {
+    const s = get()
+    const ch = s.challenge
+    if (!ch || s.solved) return null
+    const exp = getExpected(ch, ch.steps?.length ? s.completedSteps : undefined)
+    if (!exp) return null
+    const items = diagnose(ch, exp, shell, { last: lastResult ?? undefined })
+    set({ feedback: { items, full: true, tick: (s.feedback?.tick ?? 0) + 1 } })
+    return items
   },
 
   next() {
@@ -256,6 +333,18 @@ export const useSession = create<SessionState>()((set, get) => ({
     set({ mode: 'library', browsing: true })
   },
 }))
+
+/** 终端里输入 check 时的输出 */
+function formatCheck(s: SessionState): string {
+  const dim = (t: string) => `\x1b[38;2;148;163;184m${t}\x1b[0m`
+  if (!s.challenge) return dim('（自由练习模式没有题目可检查）') + '\n'
+  if (s.solved) return `\x1b[38;2;52;211;153m✔ 这道题已经完成了\x1b[0m ${dim('输入 next 进入下一题')}\n`
+  const items = useSession.getState().check()
+  if (items === null) return dim('（这道题暂时无法自动诊断，可以点「提示」看看思路）') + '\n'
+  if (!items.length) return dim('还没有检测到具体的问题：按题目要求执行命令试试') + '\n'
+  const head = `\x1b[1;38;2;251;191;36m还差 ${items.length} 处：\x1b[0m\n`
+  return head + items.map((i) => `  \x1b[38;2;251;191;36m•\x1b[0m ${i.text}`).join('\n') + '\n'
+}
 
 export const HOME_PATH = HOME
 

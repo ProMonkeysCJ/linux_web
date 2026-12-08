@@ -34,7 +34,7 @@ export interface RunResult {
   exitCode: number
   /** 被 cat / less 查看过的文件（右侧预览用） */
   viewed: string | null
-  special: 'next' | 'vim' | null
+  special: 'next' | 'vim' | 'check' | null
   /** 以 sudo 执行过的命令名 */
   sudo: string[]
   /** 通过什么方式输入的（判题用）：Ctrl+R 搜索历史、!! 历史展开 */
@@ -288,6 +288,10 @@ export class Shell {
 
     if (text === 'next' || text === 'n') {
       result.special = 'next'
+      return result
+    }
+    if (text === 'check') {
+      result.special = 'check'
       return result
     }
 

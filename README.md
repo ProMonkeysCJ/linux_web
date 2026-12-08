@@ -20,6 +20,7 @@ npm test           # 引擎测试 + 「每道题的参考答案都能通过判�
 - **进程与端口**：在右侧切换到「进程与端口」，可查看 CPU、内存、监听端口和所属进程。停止或启动服务后，面板同步显示进程和端口变化。
 - **Vim 模拟器**：普通 / 插入 / 可视 / 命令行模式，移动、操作符 + 文本对象、撤销重做、`.` 重复、搜索替换和 `:wq`。可用 `qa` / `@a` 录制与回放宏，用 `ma` 设置局部标记，用命名寄存器保存文本，用 `Ctrl+V` 选中矩形区域进行批量编辑。题库有对应练习，编辑时右侧显示键位速查。
 - **Shell 脚本**：变量、`$(...)` 命令替换、`$((...))` 算术、`{a,b}` / `{1..10}` 花括号展开、`if` / `for` / `while` / `until` / `case`、函数、数组、`[ ]` / `[[ ]]`、`read`、here-doc、执行脚本（`./x.sh` 需要执行权限）与位置参数。终端支持多行输入（`> ` 续行提示符），死循环会被自动中止。行为与真实 bash 逐条比对过（`src/engine/__fixtures__/bash-ref.json`）。
+- **做错时的具体反馈**：题目开始时在影子环境里把参考答案跑一遍得到「正确状态」，每条命令后自动对比，指出差在哪（缺文件、第几行多了什么、`>` 覆盖了原内容、权限缺哪一位、删错 / 改错了文件、结束了不该结束的进程……），只描述差异、不泄露答案；点「检查」或在终端输入 `check` 查看全部。不需要为每道题手写提示。
 - **终端技巧**：Tab 补全、↑↓ 历史、`Ctrl+R` 反向搜索、`!!` / `!$` / `!n` 历史展开、`Ctrl+A/E/U/K/W/L`。
 - **模拟系统**：权限与 `sudo`（读 root 文件、写系统目录、杀别人的进程都需要 sudo）、SUID / chattr 属性、进程表、监听端口、systemd 服务、登录记录、磁盘空间（文件可设模拟大小，`df` 随之变化）。
 - **约 90 个命令**：ls cd cp mv rm find grep awk sed sort uniq cut tr xargs tee diff tar ps top kill ss netstat lsof systemctl journalctl crontab df du free last userdel passwd chown chattr lsattr sha256sum base64 stat file strings vim ……（终端里输入 `help` 查看全部）。
@@ -45,6 +46,7 @@ src/
     scripts.ts       Shell 脚本题
     scenarios.ts     多步场景关卡
     variants*.ts     复习变式生成器
+    feedback.ts      做错时的反馈：参考状态推算与差异诊断
     fixtures.ts      公共素材（/etc/passwd、auth.log、nginx 日志生成器……）
     types.ts         题目格式与判题辅助（CheckCtx）
   store/             zustand：session（当前会话）、progress（进度，存 localStorage）

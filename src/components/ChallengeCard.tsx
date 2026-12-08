@@ -5,7 +5,8 @@ import type { Challenge } from '../challenges/types'
 import { answerLines } from '../challenges/session'
 import { useProgress } from '../store/progress'
 import { Rich } from '../lib/rich'
-import { Bulb, Reset, Key, Arrow, Check } from './icons'
+import { Bulb, Reset, Key, Arrow, Check, Scan } from './icons'
+import type { FeedbackItem } from '../challenges/feedback'
 import Celebration from './Celebration'
 import { bus } from '../lib/bus'
 
@@ -61,6 +62,7 @@ function TaskCard({ ch }: { ch: Challenge }) {
   const step = ch.steps?.[completed]
   const wins = useSession((s) => s.wins)
   const { hint, reveal, reset, next } = useSession.getState()
+  const feedback = useSession((s) => s.feedback)
   const daily = useProgress((s) => s.daily)
   const days = useProgress((s) => s.days)
   const rec = useProgress((s) => s.records[ch.id])
@@ -194,6 +196,11 @@ function TaskCard({ ch }: { ch: Challenge }) {
           )}
         </AnimatePresence>
 
+        {/* 做错时的反馈 */}
+        <AnimatePresence initial={false}>
+          {feedback && !solved && <FeedbackPanel key="fb" items={feedback.items} full={feedback.full} tick={feedback.tick} />}
+        </AnimatePresence>
+
         {/* 操作栏 */}
         {!solved && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -202,6 +209,9 @@ function TaskCard({ ch }: { ch: Challenge }) {
             </Btn>
             <Btn onClick={reveal} disabled={revealed} icon={<Key className="h-3.5 w-3.5" />}>
               看答案
+            </Btn>
+            <Btn onClick={() => useSession.getState().check()} icon={<Scan className="h-3.5 w-3.5" />}>
+              检查
             </Btn>
             <Btn onClick={reset} icon={<Reset className="h-3.5 w-3.5" />}>
               重置
@@ -369,5 +379,49 @@ function Btn({ children, onClick, disabled, icon }: { children: React.ReactNode;
       {icon}
       {children}
     </button>
+  )
+}
+
+const KIND_ICON: Record<FeedbackItem['kind'], string> = {
+  missing: '○', content: '≠', mode: '⚿', delete: '✕', protect: '⚠', typo: 'Aa',
+  proc: '⚙', 'proc-wrong': '⚠', service: '⚙', cwd: '⌂', output: '≠', method: '✎',
+}
+
+/** 做错时的具体反馈：自动提示只列出刚改动的地方；点「检查」列出全部 */
+function FeedbackPanel({ items, full, tick }: { items: FeedbackItem[]; full: boolean; tick: number }) {
+  const ok = full && items.length === 0
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.25, ease }}
+      className="overflow-hidden"
+    >
+      <motion.div
+        key={tick}
+        initial={{ x: -4 }}
+        animate={{ x: [-4, 3, -2, 0] }}
+        transition={{ duration: 0.35 }}
+        className={`mt-3 rounded-xl border px-3.5 py-2.5 ${ok ? 'border-white/[0.07] bg-white/[0.02]' : 'border-amber-400/25 bg-amber-400/[0.06]'}`}
+      >
+        <div className={`mb-1 flex items-center gap-2 text-[12px] font-semibold ${ok ? 'text-slate-400' : 'text-amber-200'}`}>
+          {ok ? '还没有检测到具体的问题' : full ? `还差 ${items.length} 处` : '还差一点'}
+          {!full && <span className="font-normal text-amber-200/50">· 点「检查」查看全部</span>}
+        </div>
+        {ok ? (
+          <div className="text-[12.5px] text-slate-500">按题目要求执行命令试试；如果卡住了，可以点「提示」。</div>
+        ) : (
+          <ul className="space-y-1">
+            {items.map((it, i) => (
+              <li key={i} className="flex items-start gap-2 text-[13px] leading-6 text-amber-50/90">
+                <span className="mt-[3px] flex h-[18px] min-w-[18px] items-center justify-center rounded-md bg-amber-400/15 px-1 font-mono text-[10px] text-amber-200">{KIND_ICON[it.kind]}</span>
+                <span className="min-w-0 break-words">{it.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </motion.div>
+    </motion.div>
   )
 }
