@@ -1,0 +1,222 @@
+[
+ {
+  "cmd": "echo $(echo hi) `echo there`",
+  "out": "hi there\n",
+  "code": 0
+ },
+ {
+  "cmd": "x=5; y=$((x*2+1)); echo \"$x $y\"",
+  "out": "5 11\n",
+  "code": 0
+ },
+ {
+  "cmd": "name=world; echo \"hello ${name}!\" 'no $name' \"\\$name\"",
+  "out": "hello world! no $name $name\n",
+  "code": 0
+ },
+ {
+  "cmd": "for i in 1 2 3; do echo \"i=$i\"; done",
+  "out": "i=1\ni=2\ni=3\n",
+  "code": 0
+ },
+ {
+  "cmd": "for f in a b c; do printf '%s-' \"$f\"; done; echo",
+  "out": "a-b-c-\n",
+  "code": 0
+ },
+ {
+  "cmd": "for ((i=0; i<3; i++)); do echo $i; done",
+  "out": "0\n1\n2\n",
+  "code": 0
+ },
+ {
+  "cmd": "n=0; while [ $n -lt 3 ]; do n=$((n+1)); echo n=$n; done",
+  "out": "n=1\nn=2\nn=3\n",
+  "code": 0
+ },
+ {
+  "cmd": "n=5; until [ $n -le 2 ]; do echo $n; n=$((n-1)); done",
+  "out": "5\n4\n3\n",
+  "code": 0
+ },
+ {
+  "cmd": "if [ 3 -gt 2 ]; then echo yes; else echo no; fi",
+  "out": "yes\n",
+  "code": 0
+ },
+ {
+  "cmd": "if [ \"a\" = \"b\" ]; then echo eq; elif [ -n \"x\" ]; then echo nonempty; fi",
+  "out": "nonempty\n",
+  "code": 0
+ },
+ {
+  "cmd": "for w in apple banana cherry; do case $w in a*) echo \"A:$w\";; b*|c*) echo \"BC:$w\";; esac; done",
+  "out": "A:apple\nBC:banana\nBC:cherry\n",
+  "code": 0
+ },
+ {
+  "cmd": "greet() { local who=${1:-nobody}; echo \"hi $who\"; return 3; }; greet; greet tom; echo \"rc=$?\"",
+  "out": "hi nobody\nhi tom\nrc=3\n",
+  "code": 0
+ },
+ {
+  "cmd": "arr=(one two three); echo ${arr[1]} ${#arr[@]} \"${arr[@]}\"",
+  "out": "two 3 one two three\n",
+  "code": 0
+ },
+ {
+  "cmd": "s=hello.tar.gz; echo ${s%.gz} ${s%%.*} ${s#*.} ${s##*.} ${#s} ${s/l/L} ${s//l/L} ${s:1:3} ${s^^}",
+  "out": "hello.tar hello tar.gz gz 12 heLlo.tar.gz heLLo.tar.gz ell HELLO.TAR.GZ\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo ${unset_var:-default} ${unset_var:+alt}x",
+  "out": "default x\n",
+  "code": 0
+ },
+ {
+  "cmd": "v=\"a b  c\"; for x in $v; do echo \"[$x]\"; done; for x in \"$v\"; do echo \"[$x]\"; done",
+  "out": "[a]\n[b]\n[c]\n[a b  c]\n",
+  "code": 0
+ },
+ {
+  "cmd": "set -- p q r; echo $# $1 $3 \"$@\"; shift; echo $1",
+  "out": "3 p r p q r\nq\n",
+  "code": 0
+ },
+ {
+  "cmd": "i=0; while true; do i=$((i+1)); [ $i -ge 4 ] && break; [ $i -eq 2 ] && continue; echo $i; done",
+  "out": "1\n3\n",
+  "code": 0
+ },
+ {
+  "cmd": "printf \"%-5s|%03d|%.2f|%x\\n\" ab 7 3.14159 255",
+  "out": "ab   |007|3.14|ff\n",
+  "code": 0
+ },
+ {
+  "cmd": "printf \"%s\\n\" a b c",
+  "out": "a\nb\nc\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo -e \"b\\na\\nc\" | sort | while read -r l; do echo \"> $l\"; done",
+  "out": "> a\n> b\n> c\n",
+  "code": 0
+ },
+ {
+  "cmd": "x=1; echo \"x=1\" | while read line; do x=2; done; echo x=$x",
+  "out": "x=1\n",
+  "code": 0
+ },
+ {
+  "cmd": "[[ hello == h*o ]] && echo glob-ok; [[ abc =~ ^a(b)c$ ]] && echo \"re ${BASH_REMATCH[1]}\"",
+  "out": "glob-ok\nre b\n",
+  "code": 0
+ },
+ {
+  "cmd": "true && echo A || echo B; false && echo C || echo D",
+  "out": "A\nD\n",
+  "code": 0
+ },
+ {
+  "cmd": "(( 5 > 3 )) && echo arith-true; ((x = 7 * 6)); echo $x",
+  "out": "arith-true\n42\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo $((10/3)) $((10%3)) $((2**10)) $((1<2)) $(( (1+2)*3 ))",
+  "out": "3 1 1024 1 9\n",
+  "code": 0
+ },
+ {
+  "cmd": "cat <<EOT\nline1 $((1+1))\n  line2\nEOT",
+  "out": "line1 2\n  line2\n",
+  "code": 0
+ },
+ {
+  "cmd": "read a b <<< \"first second third\"; echo \"$b\"",
+  "out": "second third\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo start; { echo in-group; echo two; } | wc -l",
+  "out": "start\n2\n",
+  "code": 0
+ },
+ {
+  "cmd": "(cd /tmp; echo sub) ; echo after",
+  "out": "sub\nafter\n",
+  "code": 0
+ },
+ {
+  "cmd": "for i in $(seq 1 3); do echo -n \"$i \"; done; echo",
+  "out": "1 2 3 \n",
+  "code": 0
+ },
+ {
+  "cmd": "seq -s , 1 5; seq 2 2 8 | tr '\\n' ' '; echo",
+  "out": "1,2,3,4,5\n2 4 6 8 \n",
+  "code": 0
+ },
+ {
+  "cmd": "echo $(( $(echo 4) + 1 ))",
+  "out": "5\n",
+  "code": 0
+ },
+ {
+  "cmd": "f() { echo \"args=$# first=$1\"; }; f \"a b\" c",
+  "out": "args=2 first=a b\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo \"${#}\" \"$0\" | wc -w",
+  "out": "2\n",
+  "code": 0
+ },
+ {
+  "cmd": "x=10; [ $x -gt 5 -a $x -lt 20 ] && echo range",
+  "out": "range\n",
+  "code": 0
+ },
+ {
+  "cmd": "[ ! -z \"\" ] || echo empty",
+  "out": "empty\n",
+  "code": 0
+ },
+ {
+  "cmd": "expr 3 + 4; expr 10 \\* 2",
+  "out": "7\n20\n",
+  "code": 0
+ },
+ {
+  "cmd": "for i in 1 2 3; do for j in a b; do [ $j = b ] && continue 2; echo $i$j; done; done",
+  "out": "1a\n2a\n3a\n",
+  "code": 0
+ },
+ {
+  "cmd": "case \"x y\" in \"x y\") echo quoted-case;; esac",
+  "out": "quoted-case\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo \"a\" > /tmp/f.txt; echo b >> /tmp/f.txt; while read l; do echo \"<$l>\"; done < /tmp/f.txt",
+  "out": "<a>\n<b>\n",
+  "code": 0
+ },
+ {
+  "cmd": "ls /nonexistent 2>/dev/null || echo silent-fail",
+  "out": "silent-fail\n",
+  "code": 0
+ },
+ {
+  "cmd": "echo err 1>&2 2>/dev/null; echo ok",
+  "out": "ok\n",
+  "code": 0
+ },
+ {
+  "cmd": "x=3; echo $(( x += 2 )) $x; y=$(( x++ )); echo $y $x",
+  "out": "5 5\n5 6\n",
+  "code": 0
+ }
+]

@@ -52,3 +52,8 @@ export function strWidth(s: string): number {
   for (const ch of s) w += charWidth(ch)
   return w
 }
+
+export function stripAnsi(s: string) {
+  // eslint-disable-next-line no-control-regex
+  return s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+}

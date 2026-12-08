@@ -5,7 +5,10 @@ import { useSession, getShell, currentChallenge, nextLabel } from '../store/sess
 import { useProgress } from '../store/progress'
 import { prettyPath, getNode, resolvePath, sortedChildren } from '../engine/fs'
 import { commandNames } from '../engine/commands'
-import { stripAnsi } from '../engine/shell'
+import { builtinNames } from '../engine/interp'
+
+const COMPLETIONS = [...new Set([...commandNames, ...builtinNames.filter((n) => /^[a-z]/.test(n)), 'for', 'while', 'until', 'if', 'case', 'function'])].sort()
+import { stripAnsi, flattenForHistory } from '../engine/shell'
 import { strWidth, charWidth } from '../lib/text'
 import { bus } from '../lib/bus'
 import type { VimSession as VimSessionT } from '../engine/vim'
@@ -134,7 +137,10 @@ export default function TerminalPane() {
     let VimCtor: typeof VimSessionT | null = null
     const loadVim = () => import('../engine/vim').then((m) => (VimCtor = m.VimSession))
 
-    const prompt = () => getShell().prompt()
+    // 多行输入：命令没写完时（for 缺 done、引号没闭合……）先攒起来，显示 PS2 提示符「> 」
+    let pending: string | null = null
+    const PS2 = '\x1b[38;2;100;116;139m>\x1b[0m '
+    const prompt = () => (pending !== null ? PS2 : getShell().prompt())
 
     /** 重绘当前输入行（支持自动换行与中文宽字符） */
     const searchPrompt = () =>
@@ -175,10 +181,18 @@ export default function TerminalPane() {
     }
 
     const submit = () => {
-      const line = buf.join('')
+      const typed = buf.join('')
       finishLine()
-      if (line.trim()) {
-        if (history[history.length - 1] !== line) history.push(line)
+      const line = pending !== null ? pending + '\n' + typed : typed
+      if (line.trim() && getShell().needsMore(line)) {
+        pending = line
+        newPrompt()
+        return
+      }
+      pending = null
+      const histLine = flattenForHistory(line)
+      if (histLine.trim()) {
+        if (history[history.length - 1] !== histLine) history.push(histLine)
         if (history.length > 300) history = history.slice(-300)
         try {
           localStorage.setItem(HIST_KEY, JSON.stringify(history))
@@ -277,12 +291,12 @@ export default function TerminalPane() {
       const left = buf.slice(0, cur).join('')
       const m = /(\S*)$/.exec(left)!
       const word = m[1]
-      const isCmd = left.slice(0, left.length - word.length).trim() === '' || /[|;&]\s*$/.test(left.slice(0, left.length - word.length))
+      const isCmd = left.slice(0, left.length - word.length).trim() === '' || /([|;&({]|\b(do|then|else|elif|if|while|until|sudo|time))\s*$/.test(left.slice(0, left.length - word.length))
       let candidates: { text: string; dir: boolean }[] = []
       let base = ''
       let prefix = word
       if (isCmd && !word.includes('/')) {
-        candidates = commandNames.filter((c) => c.startsWith(word)).map((c) => ({ text: c, dir: false }))
+        candidates = COMPLETIONS.filter((c) => c.startsWith(word)).map((c) => ({ text: c, dir: false }))
       } else {
         const sh = getShell()
         const slash = word.lastIndexOf('/')
@@ -433,6 +447,7 @@ export default function TerminalPane() {
           render()
           term.write('\x1b[38;2;100;116;139m^C\x1b[0m\r\n')
           histIdx = history.length
+          pending = null
           newPrompt()
           return
         case '\x0c': // Ctrl+L
@@ -679,6 +694,7 @@ export default function TerminalPane() {
             }
             search = null
             viaCtrlR = false
+            pending = null
             const ch = currentChallenge()
             if (ch?.history) {
               history = [...history.filter((h) => !ch.history!.includes(h)), ...ch.history]

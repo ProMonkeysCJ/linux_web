@@ -8,6 +8,7 @@ import { scenarioVariant } from './scenarios'
 import { generalVariants } from './variants-general'
 import { editorVariants } from './variants-editor'
 import { opsVariants } from './variants-ops'
+import { scriptVariants } from './scripts'
 
 function inspectDirectory(ch: Challenge, attempt: number): Challenge {
   const name = sampleName(attempt)
@@ -180,7 +181,7 @@ function cronTime(ch: Challenge, attempt: number): Challenge {
 }
 
 const generators: Partial<Record<string, Generator>> = {
-  ...generalVariants, ...editorVariants, ...opsVariants, ...defenseVariants,
+  ...generalVariants, ...editorVariants, ...opsVariants, ...defenseVariants, ...scriptVariants,
   'pwd-where': inspectDirectory, 'ls-look': inspectDirectory, 'wc-l': countUsers,
   'cd-into': navigation, 'cd-deep': navigation, 'cd-up': navigation,
   'mkdir-basic': directory, 'mkdir-p': directory,

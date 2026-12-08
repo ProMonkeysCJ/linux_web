@@ -229,11 +229,11 @@ function TaskCard({ ch }: { ch: Challenge }) {
                   initial={{ scale: 0, rotate: -30 }}
                   animate={{ scale: 1, rotate: 0 }}
                   transition={{ type: 'spring', stiffness: 500, damping: 18, delay: 0.05 }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-cyan-400 text-ink-950 shadow-[0_0_24px_-2px_rgba(52,211,153,0.7)]"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-cyan-400 text-ink-950 shadow-[0_0_24px_-2px_rgba(52,211,153,0.7)]"
                 >
                   <Check className="h-4 w-4" />
                 </motion.span>
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-[15px] font-semibold text-emerald-200">
                     {grade === 'revealed' ? '完成！' : grade === 'hinted' ? '漂亮，完成了！' : '完美！独立完成 🎉'}
                   </div>
@@ -243,7 +243,7 @@ function TaskCard({ ch }: { ch: Challenge }) {
                 </div>
                 <button
                   onClick={next}
-                  className="press shimmer relative ml-auto flex items-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-cyan-400 to-violet-400 px-4 py-2 text-[13px] font-semibold text-ink-950 shadow-[0_8px_30px_-8px_rgba(103,232,249,0.6)]"
+                  className="press shimmer relative ml-auto flex shrink-0 items-center whitespace-nowrap gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-cyan-400 to-violet-400 px-4 py-2 text-[13px] font-semibold text-ink-950 shadow-[0_8px_30px_-8px_rgba(103,232,249,0.6)]"
                 >
                   {continueLabel}
                   <Arrow className="h-4 w-4" />

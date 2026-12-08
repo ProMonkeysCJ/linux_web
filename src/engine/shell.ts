@@ -1,11 +1,13 @@
 import {
   DirNode, FSNode, FileNode, FsError, HOME, HOST, USER,
-  getNode, lookup, putNode, removeNode, replaceNode, resolvePath, dirname, basename, mkFile, mkDir, prettyPath, sortedChildren,
+  getNode, lookup, putNode, removeNode, replaceNode, resolvePath, dirname, basename, mkFile, mkDir, prettyPath,
 } from './fs'
-import { parse, ParseError, globToRegex, Word, SimpleCommand } from './parser'
+import { parseScript, ParseError, isIncomplete } from './parser'
+import { Interp, Reader, ExitSig, LimitError, MAX_LOOP, MAX_STEPS, type Ctx } from './interp'
 import { commands } from './commands'
 import { commandHelp, HelpRequested } from './commands/util'
-import { closest } from '../lib/text'
+import { stripAnsi } from '../lib/text'
+export { stripAnsi }
 
 export interface IO {
   stdin: string | null
@@ -60,8 +62,11 @@ export class Shell {
   /** 由命令设置：请求终端进入 vim */
   vimRequest: { path: string; content: string | null } | null = null
   private clearFlag = false
+  /** 脚本解释器（变量、函数、数组等状态都在里面） */
+  interp: Interp
 
   constructor(root: DirNode, cwd = HOME) {
+    this.interp = new Interp(this)
     this.root = root
     this.cwd = cwd
     this.oldpwd = cwd
@@ -255,63 +260,40 @@ export class Shell {
     return `\x1b[1;38;2;52;211;153m${USER}@${HOST}\x1b[0m\x1b[38;2;100;116;139m:\x1b[0m\x1b[1;38;2;96;165;250m${prettyPath(this.cwd)}\x1b[0m\x1b[38;2;148;163;184m$\x1b[0m `
   }
 
-  /* ---------- 通配符展开 ---------- */
-  private expand(w: Word): string[] {
-    if (!w.glob) return [w.value]
-    const isAbs = w.value.startsWith('/')
-    const segs = w.value.split('/').filter((s, i) => s !== '' || i === 0)
-    let paths: string[] = [isAbs ? '/' : '']
-    for (let i = isAbs ? 1 : 0; i < segs.length; i++) {
-      const seg = segs[i]
-      const next: string[] = []
-      for (const base of paths) {
-        if (!/[*?[]/.test(seg)) {
-          next.push(base === '' ? seg : base === '/' ? '/' + seg : base + '/' + seg)
-          continue
-        }
-        const dir = getNode(this.root, this.abs(base || '.'))
-        if (!dir || dir.type !== 'dir') continue
-        const re = globToRegex(seg)
-        for (const c of sortedChildren(dir)) {
-          if (c.name.startsWith('.') && !seg.startsWith('.')) continue
-          if (re.test(c.name)) next.push(base === '' ? c.name : base === '/' ? '/' + c.name : base + '/' + c.name)
-        }
-      }
-      paths = next
-    }
-    const existing = paths.filter((p) => getNode(this.root, this.abs(p)))
-    return existing.length ? existing : [w.value]
+  /** 输入是否还没写完（for 没有 done、引号没闭合、行尾是 | 等），终端据此显示「> 」继续输入 */
+  needsMore(text: string): boolean {
+    return isIncomplete(text)
   }
 
-  /* ---------- 执行一整行 ---------- */
+  /* ---------- 执行一整段输入（可以是多行） ---------- */
   run(line: string): RunResult {
     const result: RunResult = { output: '', clear: false, commands: [], stdout: '', exitCode: 0, viewed: null, special: null, sudo: [] }
     this.clearFlag = false
     this.viewed = null
     this.vimRequest = null
-    let trimmed = line.trim()
-    if (!trimmed) return result
-    const hx = this.expandHistory(trimmed)
+    let text = line.replace(/\s+$/, '').replace(/^\s+/, '')
+    if (!text) return result
+    const hx = this.expandHistory(text)
     if (hx.error) {
       result.output = `\x1b[38;2;248;113;113m${hx.error}\x1b[0m\n`
       result.exitCode = 1
       return result
     }
     if (hx.expanded) {
-      trimmed = hx.line
-      result.output += trimmed + '\n' // bash 会先回显展开后的命令
+      text = hx.line
+      result.output += text + '\n' // bash 会先回显展开后的命令
       result.via = 'history'
     }
-    this.history.push(trimmed)
+    this.history.push(flattenForHistory(text))
 
-    if (trimmed === 'next' || trimmed === 'n') {
+    if (text === 'next' || text === 'n') {
       result.special = 'next'
       return result
     }
 
-    let items
+    let ast
     try {
-      items = parse(trimmed, this.env)
+      ast = parseScript(text)
     } catch (e) {
       if (e instanceof ParseError) {
         result.output += `\x1b[31m-bash: ${e.message}\x1b[0m\n`
@@ -322,15 +304,39 @@ export class Shell {
       throw e
     }
 
-    let last = 0
-    for (let i = 0; i < items.length; i++) {
-      const prev = i > 0 ? items[i - 1].next : null
-      if (prev === '&&' && last !== 0) continue
-      if (prev === '||' && last === 0) continue
-      last = this.runPipeline(items[i].pipeline.commands, result)
-      this.env['?'] = String(last)
+    // 输出过多时截断，避免一个死循环 echo 把终端刷爆
+    const LIMIT = 400_000
+    let truncated = false
+    const write = (s: string) => {
+      if (truncated) return
+      if (result.output.length + s.length > LIMIT) {
+        truncated = true
+        return
+      }
+      result.output += s
     }
-    result.exitCode = last
+    const ctx: Ctx = {
+      out: { w: (s) => { write(s); if (!truncated) result.stdout += stripAnsi(s) }, tty: true },
+      err: { w: (s) => write(colorErr(s)), tty: true },
+      inp: new Reader(null),
+    }
+    const it = this.interp
+    it.result = result
+    it.steps = 0
+    let status = 0
+    try {
+      status = it.exec(ast, ctx)
+    } catch (e) {
+      if (e instanceof ExitSig) status = e.code
+      else if (e instanceof LimitError) {
+        status = 130
+        write(`\x1b[38;2;251;191;36m-bash: ⚠ 已自动中止：${e.message}（练习环境上限：单个循环 ${MAX_LOOP} 次、单次执行 ${MAX_STEPS} 步）\x1b[0m\n`)
+        write(`\x1b[38;2;148;163;184m  ↳ 是不是写成了死循环？检查 while 的条件会不会变成假，或者循环里有没有 break\x1b[0m\n`)
+      } else throw e
+    }
+    if (truncated) result.output += `\x1b[38;2;251;191;36m……输出太多，已截断（只显示前 ${LIMIT / 1000}K 字符）\x1b[0m\n`
+    this.env['?'] = String(status)
+    result.exitCode = status
     result.clear = this.clearFlag
     result.viewed = this.viewed
     if (this.vimRequest) {
@@ -339,144 +345,19 @@ export class Shell {
     }
     return result
   }
-
-  private runPipeline(cmds: SimpleCommand[], result: RunResult): number {
-    let stdin: string | null = null
-    let code = 0
-    for (let i = 0; i < cmds.length; i++) {
-      const isLast = i === cmds.length - 1
-      const c = cmds[i]
-      const argv = c.words.flatMap((w) => this.expand(w))
-      let out = ''
-      let errBuf = ''
-      const outRedir = [...c.redirects].reverse().find((r) => r.op === '>' || r.op === '>>')
-      const errRedir = [...c.redirects].reverse().find((r) => r.op === '2>' || r.op === '2>>')
-      const inRedir = [...c.redirects].reverse().find((r) => r.op === '<')
-      const tty = isLast && !outRedir
-
-      // 输入重定向
-      if (inRedir) {
-        try {
-          stdin = this.readFile(inRedir.target.value)
-        } catch (e) {
-          result.output += `\x1b[31m-bash: ${inRedir.target.value}: ${(e as Error).message}\x1b[0m\n`
-          code = 1
-          stdin = ''
-          continue
-        }
-      }
-      // 输出重定向：bash 会先创建/清空目标文件
-      if (outRedir && outRedir.target.value !== '/dev/null') {
-        try {
-          this.writeFile(outRedir.target.value, '', outRedir.op === '>>')
-        } catch (e) {
-          result.output += `\x1b[31m-bash: ${outRedir.target.value}: ${(e as Error).message}\x1b[0m\n`
-          code = 1
-          stdin = ''
-          continue
-        }
-      }
-
-      const io: IO = {
-        stdin,
-        tty,
-        out: (s) => (out += s),
-        err: (s) => (errBuf += s),
-      }
-
-      if (argv.length === 0) {
-        code = 0
-      } else {
-        let name = argv[0]
-        let args = argv.slice(1)
-        let sudo = false
-        if (name === 'sudo') {
-          // sudo -u xxx / -i 等参数简单跳过
-          while (args[0]?.startsWith('-')) args = args.slice(args[0] === '-u' ? 2 : 1)
-          if (!args.length) {
-            io.err('usage: sudo command\n')
-            code = 1
-          } else {
-            name = args[0]
-            args = args.slice(1)
-            sudo = true
-          }
-        }
-        if (name === 'll') {
-          name = 'ls'
-          args = ['-l', ...args]
-        } else if (name === 'la') {
-          name = 'ls'
-          args = ['-A', ...args]
-        }
-        result.commands.push([name, ...args])
-        if (sudo) result.sudo.push(name)
-        const def = commands[name]
-        if (!def) {
-          errBuf += `${name}: command not found\n`
-          const guess = closest(name, Object.keys(commands))
-          if (guess) errBuf += `\x1b[0m\x1b[38;2;148;163;184m  ↳ 你是不是想输入 \x1b[1;38;2;34;211;238m${guess}\x1b[0m\x1b[38;2;148;163;184m ?\x1b[0m\n`
-          code = 127
-        } else {
-          try {
-            this.sudo = sudo
-            const status = this.execute(def, args, io)
-            if (status === 'help') {
-              // Looking up a command must not satisfy a "run this command" exercise.
-              result.commands[result.commands.length - 1] = ['man', name]
-              if (sudo) result.sudo.pop()
-              code = 0
-            } else code = status
-          } catch (e) {
-            if (e instanceof FsError) {
-              errBuf += `${name}: ${e.message}\n`
-              code = 1
-            } else {
-              console.error(e)
-              errBuf += `${name}: 内部错误：${(e as Error).message}\n`
-              code = 1
-            }
-          } finally {
-            this.sudo = false
-          }
-          if (code !== 0 && !sudo && /Permission denied|Operation not permitted/.test(errBuf))
-            errBuf += `\x1b[0m\x1b[38;2;148;163;184m  ↳ 权限不足：需要管理员权限时，在命令前加 \x1b[1;38;2;34;211;238msudo\x1b[0m\n`
-        }
-      }
-
-      // 处理 stderr
-      if (errBuf) {
-        if (errRedir) {
-          if (errRedir.target.value !== '/dev/null') {
-            try {
-              this.writeFile(errRedir.target.value, stripAnsi(errBuf), errRedir.op === '2>>')
-            } catch { /* ignore */ }
-          }
-        } else result.output += colorErr(errBuf)
-      }
-
-      // 处理 stdout
-      if (outRedir) {
-        if (outRedir.target.value !== '/dev/null') {
-          try {
-            this.writeFile(outRedir.target.value, stripAnsi(out), true)
-          } catch (e) {
-            result.output += `\x1b[31m-bash: ${outRedir.target.value}: ${(e as Error).message}\x1b[0m\n`
-          }
-        }
-        stdin = ''
-      } else if (isLast) {
-        result.output += out
-        result.stdout += stripAnsi(out)
-      } else stdin = stripAnsi(out)
-    }
-    return code
-  }
 }
 
-export function stripAnsi(s: string) {
-  // eslint-disable-next-line no-control-regex
-  return s.replace(/\x1b\[[0-9;]*m/g, '')
+/** 多行输入存进历史时压成一行（和 bash 一样），方便 ↑ 调出来再执行 */
+export function flattenForHistory(text: string): string {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (lines.length <= 1) return lines[0] ?? ''
+  let out = lines[0]
+  for (let i = 1; i < lines.length; i++) {
+    const prev = out.trimEnd()
+    const glue = /(\bdo|\bthen|\belse|\{|\||&&|\|\||\bin|;)$/.test(prev) ? ' ' : '; '
+    out = prev.replace(/;$/, ';') + glue + lines[i]
+  }
+  return out
 }
 
 function colorErr(s: string) {

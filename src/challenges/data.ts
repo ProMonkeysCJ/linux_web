@@ -4,6 +4,7 @@ import { shortcutChallenges } from './shortcuts'
 import { securityChallenges } from './security'
 import { scenarios } from './scenarios'
 import { opsChallenges } from './ops'
+import { scriptChallenges } from './scripts'
 import { exe, file } from '../engine/fs'
 
 /* ---------- 一些公用的素材 ---------- */
@@ -484,7 +485,7 @@ const generalChallenges: Challenge[] = [
   },
 ]
 
-export const challenges: Challenge[] = [...generalChallenges, ...vimChallenges, ...shortcutChallenges, ...securityChallenges, ...opsChallenges, ...scenarios]
+export const challenges: Challenge[] = [...generalChallenges, ...vimChallenges, ...shortcutChallenges, ...securityChallenges, ...opsChallenges, ...scenarios, ...scriptChallenges]
 export const challengeMap = Object.fromEntries(challenges.map((c) => [c.id, c]))
 
 /** 题目所属路线（未标注的默认是通用） */

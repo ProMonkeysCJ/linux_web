@@ -717,6 +717,102 @@ const truncate: CommandDef = {
   },
 }
 
+const seq: CommandDef = {
+  name: 'seq',
+  summary: '生成数字序列（常配合 for 循环）',
+  usage: 'seq [选项] [起始 [步长]] 结束\n  seq 5          1 到 5\n  seq 2 2 10     2 4 6 8 10\n  seq -w 1 10    补零：01 02 … 10\n  seq -s , 1 5   用逗号分隔\n  for i in $(seq 1 3); do echo $i; done',
+  run(_sh, args, io) {
+    let sep = '\n'
+    let pad = false
+    const nums: string[] = []
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]
+      if (a === '-s') sep = args[++i] ?? '\n'
+      else if (a.startsWith('-s') && a.length > 2) sep = a.slice(2)
+      else if (a === '-w') pad = true
+      else nums.push(a)
+    }
+    if (!nums.length || nums.length > 3 || nums.some((n) => Number.isNaN(Number(n)))) {
+      io.err(nums.length ? `seq: invalid floating point argument: '${nums.find((n) => Number.isNaN(Number(n))) ?? nums[3]}'\n` : 'seq: missing operand\n')
+      return 1
+    }
+    const [first, inc, last] = nums.length === 1 ? [1, 1, Number(nums[0])] : nums.length === 2 ? [Number(nums[0]), 1, Number(nums[1])] : nums.map(Number)
+    if (inc === 0) {
+      io.err("seq: invalid Zero increment value: '0'\n")
+      return 1
+    }
+    const out: string[] = []
+    for (let v = first; inc > 0 ? v <= last : v >= last; v += inc) {
+      out.push(String(+v.toFixed(10)))
+      if (out.length > 100000) break
+    }
+    const width = pad ? Math.max(...out.map((x) => x.length)) : 0
+    io.out(out.map((x) => (pad ? x.padStart(width, '0') : x)).join(sep) + (out.length ? '\n' : ''))
+    return 0
+  },
+}
+
+const sleep: CommandDef = {
+  name: 'sleep',
+  summary: '暂停若干秒（练习环境中不会真的等待）',
+  usage: 'sleep 秒数   如 sleep 1、sleep 0.5、sleep 2m',
+  run(_sh, args, io) {
+    if (!args.length) {
+      io.err("sleep: missing operand\nTry 'sleep --help' for more information.\n")
+      return 1
+    }
+    if (!args.every((a) => /^\d+(\.\d+)?[smhd]?$/.test(a))) {
+      io.err(`sleep: invalid time interval '${args.find((a) => !/^\d+(\.\d+)?[smhd]?$/.test(a))}'\n`)
+      return 1
+    }
+    return 0
+  },
+}
+
+const expr: CommandDef = {
+  name: 'expr',
+  summary: '老式的整数计算 / 字符串处理（新脚本推荐用 $(( ))）',
+  usage: 'expr 1 + 2      注意运算符两边要有空格，乘号要写成 \\*\n  expr length "abc"',
+  run(_sh, args, io) {
+    if (args[0] === 'length' && args.length === 2) {
+      io.out([...args[1]].length + '\n')
+      return 0
+    }
+    if (args.length === 1) {
+      io.out(args[0] + '\n')
+      return args[0] === '' || args[0] === '0' ? 1 : 0
+    }
+    if (args.length !== 3) {
+      io.err('expr: syntax error\n')
+      return 2
+    }
+    const [a, op, b] = args
+    const isInt = (x: string) => /^-?\d+$/.test(x)
+    let r: number
+    if (['+', '-', '*', '/', '%'].includes(op)) {
+      if (!isInt(a) || !isInt(b)) {
+        io.err('expr: non-integer argument\n')
+        return 2
+      }
+      const x = Number(a)
+      const y = Number(b)
+      if ((op === '/' || op === '%') && y === 0) {
+        io.err('expr: division by zero\n')
+        return 2
+      }
+      r = op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : op === '/' ? Math.trunc(x / y) : x % y
+    } else if (['=', '!=', '<', '>', '<=', '>='].includes(op)) {
+      const cmp = isInt(a) && isInt(b) ? Number(a) - Number(b) : a < b ? -1 : a > b ? 1 : 0
+      r = { '=': cmp === 0, '!=': cmp !== 0, '<': cmp < 0, '>': cmp > 0, '<=': cmp <= 0, '>=': cmp >= 0 }[op] ? 1 : 0
+    } else {
+      io.err(`expr: syntax error: unexpected argument '${op}'\n`)
+      return 2
+    }
+    io.out(r + '\n')
+    return r === 0 ? 1 : 0
+  },
+}
+
 const realpath: CommandDef = {
   name: 'realpath',
   summary: '显示文件的绝对路径',
@@ -729,5 +825,5 @@ const realpath: CommandDef = {
 
 export const moreCommands: CommandDef[] = [
   xargs, tee, hashCmd('sha256sum', sha256), hashCmd('md5sum', md5), base64, stat, fileCmd, strings, tar, crontab, userdel,
-  lockCmd('passwd'), lockCmd('usermod'), chown, chattr, lsattr, diff, id, nl, realpath, truncate,
+  lockCmd('passwd'), lockCmd('usermod'), chown, chattr, lsattr, diff, id, nl, realpath, truncate, seq, sleep, expr,
 ]
